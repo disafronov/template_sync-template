@@ -1,3 +1,9 @@
+## [1.5.26](https://github.com/disafronov/template_sync-template/compare/v1.5.25...v1.5.26) (2026-12-07)
+
+### Code Refactoring
+
+* sync from disafronov/semantic-basic-template v4.0.5 ([5fb96b3](https://github.com/disafronov/template_sync-template/commit/5fb96b3da4eb1d5e8a935c3622912b2007c398f3))
+
 ## [1.5.25](https://github.com/disafronov/template_sync-template/compare/v1.5.24...v1.5.25) (2026-11-23)
 
 ### Code Refactoring
