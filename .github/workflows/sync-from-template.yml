@@ -21,6 +21,7 @@ jobs:
     outputs:
       template_repo: ${{ steps.template.outputs.template_repo }}
       template_tag: ${{ steps.get-tag.outputs.template_tag }}
+      template_sha: ${{ steps.get-tag.outputs.template_sha }}
       repos_matrix: ${{ steps.repos.outputs.repos_matrix }}
     steps:
       - name: Checkout updater repository
@@ -59,40 +60,26 @@ jobs:
         shell: sh
         run: echo "template_repo=$(cat template.repo)" >> "$GITHUB_OUTPUT"
 
-      - name: Checkout template repository
-        uses: actions/checkout@v7
-        with:
-          repository: ${{ steps.template.outputs.template_repo }}
-          path: template
-          fetch-depth: 0
-          fetch-tags: true
-
-      - name: Determine latest semver tag and checkout
+      - name: Resolve latest stable template revision
         id: get-tag
-        shell: sh
+        shell: bash
+        env:
+          TEMPLATE_REPO: ${{ steps.template.outputs.template_repo }}
         run: |
-          # Strict SemVer (MAJOR.MINOR.PATCH) without pre-release/build
-          LATEST_TAG=$(git -C template tag --list --sort=-v:refname | grep -E '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$' | head -n 1)
-          if [ -z "$LATEST_TAG" ]; then
-            echo "No SemVer tags vMAJOR.MINOR.PATCH found" >&2
+          set -euo pipefail
+          refs=$(git ls-remote --tags "https://github.com/$TEMPLATE_REPO.git")
+          tag=$(printf '%s\n' "$refs" | awk '$2 ~ /^refs\/tags\/v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/ {sub(/^refs\/tags\//, "", $2); print $2}' | sort -V | tail -n 1)
+          if [[ -z "$tag" ]]; then
+            echo "No stable SemVer tags found" >&2
             exit 1
           fi
-          git -C template checkout "$LATEST_TAG"
-          echo "template_tag=$LATEST_TAG" >> "$GITHUB_OUTPUT"
-
-      - name: Remove template .git directory
-        shell: sh
-        run: |
-          rm -rf template/.git
-
-      - name: Upload template artifact (include hidden files)
-        uses: actions/upload-artifact@v7
-        with:
-          name: template-bundle
-          path: template
-          include-hidden-files: true
-          if-no-files-found: error
-          retention-days: 7
+          sha=$(printf '%s\n' "$refs" | awk -v ref="refs/tags/$tag" '$2 == ref {direct=$1} $2 == ref "^{}" {peeled=$1} END {print (peeled ? peeled : direct)}')
+          if [[ ! "$sha" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "Invalid template revision" >&2
+            exit 1
+          fi
+          echo "template_tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "template_sha=$sha" >> "$GITHUB_OUTPUT"
 
       - name: Build repos matrix from repos.list
         id: repos
@@ -129,11 +116,17 @@ jobs:
       - name: Checkout updater repository
         uses: actions/checkout@v7
 
-      - name: Download template artifact
-        uses: actions/download-artifact@v8
+      - name: Checkout template revision
+        uses: actions/checkout@v7
         with:
-          name: template-bundle
+          repository: ${{ needs.prepare-template.outputs.template_repo }}
+          ref: ${{ needs.prepare-template.outputs.template_sha }}
           path: template
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Remove template Git metadata
+        run: rm -rf template/.git
 
       - name: Checkout target repository (default branch)
         uses: actions/checkout@v7
